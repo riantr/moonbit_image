@@ -100,9 +100,12 @@ fn hex_to_bytes(s : String) -> Bytes {
 ///|
 /// Look up one fixture of the embedded corpus by name.
 fn fuzz_fixture(name : String) -> Bytes raise Failure {
-  for (n, hexstr) in fuzz_corpus {
-    if n == name {
-      return hex_to_bytes(hexstr)
+  // The tuple is unpacked by hand rather than with a `for (a, b) in ...`
+  // pattern: the static analyser cannot parse a destructuring loop
+  // variable, and it would then skip this whole file.
+  for entry in fuzz_corpus {
+    if entry.0 == name {
+      return hex_to_bytes(entry.1)
     }
   }
   raise Failure::Failure("unknown fixture: " + name)
@@ -342,9 +345,16 @@ fn fuzz_patch32(
 /// 0.3.14 this sweep found thousands of crashes.
 test "malformed images are rejected, never a panic" {
   let mut total = 0
-  for (name, hexstr) in fuzz_corpus {
+  // The tuples are unpacked by hand rather than with a `for (a, b) in ...`
+  // pattern: the static analyser cannot parse a destructuring loop
+  // variable, and it would then skip this whole file.
+  for entry in fuzz_corpus {
+    let name = entry.0
+    let hexstr = entry.1
     let src = hex_to_bytes(hexstr).to_array()
-    for (kind, param) in fuzz_cases(src.length()) {
+    for case in fuzz_cases(src.length()) {
+      let kind = case.0
+      let param = case.1
       let mutated = fuzz_mutate(src, kind, param, total + name.length())
       fuzz_probe(Bytes::from_array(mutated))
       total = total + 1
