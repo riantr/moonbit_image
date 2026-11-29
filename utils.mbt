@@ -8,7 +8,10 @@
 ///|
 /// Read a 16-bit unsigned integer in little-endian byte order
 fn read_u16_le(data : Bytes, pos : Int32) -> Int32 raise Failure {
-  if pos + 2 > data.length() {
+  // The comparison is written as a difference: `pos + 2` overflows an
+  // Int32 for a huge position, and an overflowed sum is NEGATIVE, which
+  // would pass the check and let the read run off the buffer.
+  if pos < 0 || pos > data.length() - 2 {
     raise Failure::Failure("read_u16_le: position out of bounds")
   }
   let lo = data[pos].to_int()
@@ -19,7 +22,10 @@ fn read_u16_le(data : Bytes, pos : Int32) -> Int32 raise Failure {
 ///|
 /// Read a 32-bit unsigned integer in little-endian byte order
 fn read_u32_le(data : Bytes, pos : Int32) -> Int32 raise Failure {
-  if pos < 0 || pos + 4 > data.length() {
+  // The comparison is written as a difference: `pos + 4` overflows an
+  // Int32 for a huge position, and an overflowed sum is NEGATIVE, which
+  // would pass the check and let the read run off the buffer.
+  if pos < 0 || pos > data.length() - 4 {
     raise Failure::Failure("read_u32_le: position out of bounds")
   }
   let b0 = data[pos].to_int()
@@ -39,7 +45,9 @@ fn read_u32_le(data : Bytes, pos : Int32) -> Int32 raise Failure {
 ///|
 /// Read a 32-bit unsigned integer in big-endian byte order
 fn read_u32_be(data : Bytes, pos : Int32) -> Int32 raise Failure {
-  if pos < 0 || pos + 4 > data.length() {
+  // See read_u32_le: the comparison is a difference so that it cannot
+  // overflow into a negative sum and pass.
+  if pos < 0 || pos > data.length() - 4 {
     raise Failure::Failure("read_u32_be: position out of bounds")
   }
   let b0 = data[pos].to_int()
@@ -110,7 +118,9 @@ fn crc32_update(initial : Int32, data : Bytes) -> Int32 {
 /// CRC is an arbitrary 32-bit value, and the BMP height is signed by the
 /// specification -- and those must not be rejected for being "too large".
 fn read_u32_bits_le(data : Bytes, pos : Int32) -> Int32 raise Failure {
-  if pos < 0 || pos + 4 > data.length() {
+  // See read_u32_le: the comparison is a difference so that it cannot
+  // overflow into a negative sum and pass.
+  if pos < 0 || pos > data.length() - 4 {
     raise Failure::Failure("read_u32_bits_le: position out of bounds")
   }
   let b0 = data[pos].to_int()
@@ -123,7 +133,9 @@ fn read_u32_bits_le(data : Bytes, pos : Int32) -> Int32 raise Failure {
 ///|
 /// The big-endian counterpart of read_u32_bits_le.
 fn read_u32_bits_be(data : Bytes, pos : Int32) -> Int32 raise Failure {
-  if pos < 0 || pos + 4 > data.length() {
+  // See read_u32_le: the comparison is a difference so that it cannot
+  // overflow into a negative sum and pass.
+  if pos < 0 || pos > data.length() - 4 {
     raise Failure::Failure("read_u32_bits_be: position out of bounds")
   }
   let b0 = data[pos].to_int()
