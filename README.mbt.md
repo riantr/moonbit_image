@@ -4,6 +4,93 @@ Pure-MoonBit image decoder / encoder covering **BMP / QOI / TGA / PNG / GIF / JP
 
 This package is forked from [`lws/moonbit_image`](https://github.com/Milky2018/moonbit-image) (MIT, 2025). The original sources were vendored inside `moonbit-labeler/extensions/image/`; this package repackages them as a standalone `mooncakes.io` library so the labeler and any other MoonBit project can depend on a single shared implementation.
 
+## What's new in 0.3.15
+
+**A second QA pass, this time with two third-party analysers, found one real
+bounds-check defect.**
+
+0.3.14 hardened every decoder against malformed input and left a regression test
+behind. This release runs the whole tree through two independent analysers —
+`riantr/moonbit_static_analysis` and `riantr/LunaFlow` — and takes their findings
+seriously: every one of them was checked at the source before it was accepted or
+dismissed.
+
+**The five byte readers could still overflow their own bounds check.**
+
+`utils.mbt` reads a 16- or 32-bit integer out of the buffer at an offset that came
+from the file. The guard was written as a sum:
+
+```moonbit nocheck
+if pos + 4 > data.length() { raise ... }
+```
+
+That sum is an `Int32` addition. A position near 2³¹ wraps it negative, and a
+negative sum compares *less* than `data.length()` — so the check passes and the
+read runs off the end of the buffer. It is the same overflow pattern 0.3.14 fixed
+everywhere else, surviving in the one place the new readers were derived from.
+
+All five guards are now written as a difference, which cannot overflow:
+
+```moonbit nocheck
+if pos < 0 || pos > data.length() - 4 { raise ... }
+```
+
+`read_u16_le` also gains the `pos < 0` test its four siblings already had. With
+`pos = -1` the old check computed `-1 + 2 = 1 > data.length()`, which is false for
+any buffer of two bytes or more — so `data[-1]` was reachable. No caller passes a
+negative position today (every offset is either a constant, a parser position that
+only moves forward, or a value that `parse_ifd` / `resolve_value` validate first),
+so this was a latent hole rather than a live crash; it is closed anyway.
+
+**The regression test was invisible to the static analyser.**
+
+`riantr/moonbit_static_analysis` could not parse one file in the package:
+`fuzz_test.mbt`. The file used `for (name, hexstr) in fuzz_corpus`, and a tuple
+destructuring loop variable is outside the analyser's supported subset, so it
+stopped at that line and skipped the whole file — 7 findings withheld behind it. A
+minimal two-file probe confirmed the cause: the same loop with a plain variable
+parses, the destructuring one does not.
+
+The loops are now written as `for entry in fuzz_corpus` with `entry.0` / `entry.1`
+reaching the two fields. The analyser reads all **29 of 29** files now, and finds
+**no defects** in any of them.
+
+**What the two analysers reported.**
+
+| Analyser | Result |
+|---|---|
+| `riantr/moonbit_static_analysis` | 29 / 29 files parsed (100 %), **0 defects**, 0 findings withheld |
+| `riantr/LunaFlow` | 219 findings, **0 unreachable code, 0 infinite loops**; every finding triaged at the source |
+
+The 219 LunaFlow findings are all false positives or expected behaviour, and each
+one was checked by hand before it was dismissed:
+
+* **12 `DEAD-CODE`** — all the same false positive: the analyser marks the
+  *arguments* of a `return Image::new(...)` as unreachable, but arguments are
+  evaluated before the return. (`fim.mbt`, `transform.mbt`.)
+* **5 `TAINT-INDEX-RANGE`** — all report an index that was *inside* the array:
+  `ct[i]` under `i < ct.length()`, `pal[i]` under `i < pal.length()`, and two
+  string reads in the test file whose bound comes from the string's own length.
+* **149 `TAINT-INDEX` and 15 `TAINT-ALLOC`** — these report that a value derived
+  from the file *reaches* an array index. That is an observed flow, not a proof
+  that the index is wrong; every one of them sits behind an explicit bounds check.
+  The malformed-input sweep — 28 080 mutated files, zero crashes — is what
+  settles them.
+* **38 `BUDGET-EXCEEDED`** — the analyser's per-function step budget runs out
+  inside the pixel and byte loops, which is exactly where it is meant to.
+
+**The codec output is unchanged.** Both fixes are in a bounds check and in a test
+file. No decoder produces different pixels for a valid file, and the package still
+runs 145 native tests and 131 wasm-gc tests, with zero external runtime
+dependencies.
+
+One tooling note for anyone regenerating `fuzz_test.mbt`: `moon fmt` needs **two**
+passes to reach a fixed point on a freshly generated file — the first pass inserts
+the `///|` documentation marker above the generated binding, the second inserts the
+blank line that separates it from the comment block above. The committed file is
+already at that fixed point, so `moon fmt` is a no-op on it, but a regenerated file
+would have failed the CI formatting gate on the first pass.
+
 ## What's new in 0.3.14
 
 **A QA pass found and fixed an out-of-bounds defect in every decoder.**
@@ -548,6 +635,8 @@ variant read-only outside the package — this example did not compile.)
 
 `.tools/bench_encoders.py` is its speed counterpart, added in 0.3.13: it measures the encode and decode wall time of both implementations on the same images, and the size of what each side writes. Both harnesses share the same rule — the reference implementation's own output is the fixture the two decoders read, so both decoders see identical bytes.
 
+On top of the test suite the package is checked by two independent analysers, `riantr/moonbit_static_analysis` and `riantr/LunaFlow`, run over the whole tree with `moonx riantr/moonbit_static_analysis@latest .` and `moonx riantr/LunaFlow@latest .` from the package root. The 0.3.15 notes above record what they reported and how each finding was triaged.
+
 The PNG / GIF / TGA golden pixel values are byte-identical to a reference decode of the same files. The JPEG ones are this decoder's own deterministic output: the samples are 4:2:0 and this decoder upsamples chroma nearest-neighbour, while libjpeg uses "fancy" triangular upsampling, so the chroma channels differ from libjpeg by a few units. Both are valid 4:2:0 decodes.
 
 ## License
@@ -574,3 +663,4 @@ under the MIT license.
 - 0.3.11 the PNG / GIF / JPEG / TGA / ICO / TIFF encoders, the JPEG / PNG / ICO / TIFF decoder fixes and the cross-implementation check © 2026 RiantR, MIT.
 - 0.3.13 the speed and quality comparison against `mizchi/image`, the AAN inverse DCT and the fast Huffman decoder, the TIFF LZW / PackBits / Deflate decoder and LZW encoder, the GIF encoder fixes and the speed benchmark © 2026 RiantR, MIT.
 - 0.3.14 the malformed-input hardening of every decoder, the `pub(all)` enums and the `fuzz_test.mbt` regression net © 2026 RiantR, MIT.
+- 0.3.15 the analyser pass, the overflow-proof byte-reader guards in `utils.mbt` and the analyser-readable regression test © 2026 RiantR, MIT.
