@@ -599,7 +599,14 @@ fn kd_build(tree : KdTree, ids : Array[Int32], lo : Int32, hi : Int32) -> Int32 
   }
   // The median moves out of the range, so the two halves are the parts
   // before and after it.
-  let right_ids = Array::make(hi - mid, 0)
+  //
+  // The count of the right half is the size of an allocation, and a
+  // negative size is a CRASH, not a rejection.  The median splits the
+  // range, so the right half holds at least one entry -- and the count is
+  // made non-negative here, where the allocation happens, the way
+  // `KdTree::new` makes its own counts.
+  let right_count = hi - mid
+  let right_ids = Array::make(if right_count > 0 { right_count } else { 0 }, 0)
   let mut k = 0
   let mut p = mid + 1
   while p < hi {

@@ -47,6 +47,13 @@ fn lzw_decompress(
   let mut next_code : Int32 = eoi_code + 1
   let mut max_code : Int32 = (1 << code_size) - 1
 
+  // The pixel count is the size of an allocation, and a negative size is a
+  // CRASH, not a rejection -- see `check_decode_size`.  The callers compute
+  // it from checked dimensions, and the check says so here, where the
+  // allocation happens.
+  if pixel_count < 0 {
+    raise Failure::Failure("GIF: negative pixel count")
+  }
   let pixels = Array::make(pixel_count, b'\x00')
   let mut pi = 0
 
@@ -408,7 +415,13 @@ fn read_sub_blocks(
 ///|
 /// Build interlace row mapping for 4-pass interlacing
 /// Returns an array mapping source row index to destination row
-fn build_interlace_map(img_h : Int32) -> Array[Int32] {
+fn build_interlace_map(img_h : Int32) -> Array[Int32] raise Failure {
+  // The height is the size of an allocation, and a negative size is a CRASH,
+  // not a rejection -- see `check_decode_size`.  The caller checks the
+  // dimensions, and the check says so here, where the allocation happens.
+  if img_h < 0 {
+    raise Failure::Failure("GIF: negative image height")
+  }
   let row_map = Array::make(img_h, 0)
   let mut ri = 0
   // Pass 1: every 8th row starting at 0

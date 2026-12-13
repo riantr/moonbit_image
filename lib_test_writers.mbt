@@ -18,8 +18,16 @@
 /// A deterministic RGBA8 test image: `width` x `height`, with each
 /// channel derived from the pixel position so that neighbouring pixels
 /// differ and a filter/stride mistake is visible.
-fn synth_rgba8(width : Int32, height : Int32) -> Image {
-  let buf = Array::make(width * height * 4, b'\x00')
+fn synth_rgba8(width : Int32, height : Int32) -> Image raise Failure {
+  // The pixel count is the size of an allocation, and a negative size is
+  // a CRASH, not a rejection -- see `check_decode_size`.  The tests pass
+  // literal dimensions, and the check says so where the allocation
+  // happens, so that a test with a bad size FAILS instead of crashing.
+  let n = width * height
+  if n < 0 {
+    raise Failure::Failure("test image: negative size")
+  }
+  let buf = Array::make(n * 4, b'\x00')
   for y = 0; y < height; y = y + 1 {
     for x = 0; x < width; x = x + 1 {
       let i = (y * width + x) * 4
@@ -34,8 +42,16 @@ fn synth_rgba8(width : Int32, height : Int32) -> Image {
 
 ///|
 /// A deterministic Gray8 test image.
-fn synth_gray8(width : Int32, height : Int32) -> Image {
-  let buf = Array::make(width * height, b'\x00')
+fn synth_gray8(width : Int32, height : Int32) -> Image raise Failure {
+  // The pixel count is the size of an allocation, and a negative size is
+  // a CRASH, not a rejection -- see `check_decode_size`.  The tests pass
+  // literal dimensions, and the check says so where the allocation
+  // happens, so that a test with a bad size FAILS instead of crashing.
+  let n = width * height
+  if n < 0 {
+    raise Failure::Failure("test image: negative size")
+  }
+  let buf = Array::make(n, b'\x00')
   for y = 0; y < height; y = y + 1 {
     for x = 0; x < width; x = x + 1 {
       buf[y * width + x] = ((x * 5 + y * 9) % 256).to_byte()
@@ -264,8 +280,16 @@ test "tga: encode rejects a zero-sized image" {
 ///|
 /// A deterministic RGBA8 image with only a handful of colours, so that
 /// the GIF palette can hold them all exactly.
-fn synth_few_colors(width : Int32, height : Int32) -> Image {
-  let buf = Array::make(width * height * 4, b'\x00')
+fn synth_few_colors(width : Int32, height : Int32) -> Image raise Failure {
+  // The pixel count is the size of an allocation, and a negative size is
+  // a CRASH, not a rejection -- see `check_decode_size`.  The tests pass
+  // literal dimensions, and the check says so where the allocation
+  // happens, so that a test with a bad size FAILS instead of crashing.
+  let n = width * height
+  if n < 0 {
+    raise Failure::Failure("test image: negative size")
+  }
+  let buf = Array::make(n * 4, b'\x00')
   for y = 0; y < height; y = y + 1 {
     for x = 0; x < width; x = x + 1 {
       let i = (y * width + x) * 4
@@ -341,8 +365,16 @@ test "gif: transparency survives the round trip" {
 ///|
 /// A deterministic RGBA8 image with many distinct colours and full
 /// opacity, so that the GIF palette has to quantise it.
-fn synth_opaque_many(width : Int32, height : Int32) -> Image {
-  let buf = Array::make(width * height * 4, b'\x00')
+fn synth_opaque_many(width : Int32, height : Int32) -> Image raise Failure {
+  // The pixel count is the size of an allocation, and a negative size is
+  // a CRASH, not a rejection -- see `check_decode_size`.  The tests pass
+  // literal dimensions, and the check says so where the allocation
+  // happens, so that a test with a bad size FAILS instead of crashing.
+  let n = width * height
+  if n < 0 {
+    raise Failure::Failure("test image: negative size")
+  }
+  let buf = Array::make(n * 4, b'\x00')
   for y = 0; y < height; y = y + 1 {
     for x = 0; x < width; x = x + 1 {
       let i = (y * width + x) * 4
@@ -470,8 +502,16 @@ test "tga: decode_tga reads run and raw packets with the right semantics" {
 
 ///|
 /// A deterministic RGB8 test image.
-fn synth_rgb8(width : Int32, height : Int32) -> Image {
-  let buf = Array::make(width * height * 3, b'\x00')
+fn synth_rgb8(width : Int32, height : Int32) -> Image raise Failure {
+  // The pixel count is the size of an allocation, and a negative size is
+  // a CRASH, not a rejection -- see `check_decode_size`.  The tests pass
+  // literal dimensions, and the check says so where the allocation
+  // happens, so that a test with a bad size FAILS instead of crashing.
+  let n = width * height
+  if n < 0 {
+    raise Failure::Failure("test image: negative size")
+  }
+  let buf = Array::make(n * 3, b'\x00')
   for y = 0; y < height; y = y + 1 {
     for x = 0; x < width; x = x + 1 {
       let i = (y * width + x) * 3
@@ -683,8 +723,16 @@ test "jpeg: the decoder does not transpose the 8x8 blocks" {
 ///|
 /// A smooth RGB8 gradient: the kind of content a JPEG codec is
 /// actually meant for, so the round trip has to be nearly exact.
-fn synth_gradient_rgb8(width : Int32, height : Int32) -> Image {
-  let buf = Array::make(width * height * 3, b'\x00')
+fn synth_gradient_rgb8(width : Int32, height : Int32) -> Image raise Failure {
+  // The pixel count is the size of an allocation, and a negative size is
+  // a CRASH, not a rejection -- see `check_decode_size`.  The tests pass
+  // literal dimensions, and the check says so where the allocation
+  // happens, so that a test with a bad size FAILS instead of crashing.
+  let n = width * height
+  if n < 0 {
+    raise Failure::Failure("test image: negative size")
+  }
+  let buf = Array::make(n * 3, b'\x00')
   for y = 0; y < height; y = y + 1 {
     for x = 0; x < width; x = x + 1 {
       let i = (y * width + x) * 3

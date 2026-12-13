@@ -548,6 +548,13 @@ fn tiff_lzw_decode(src : Bytes, expected : Int32) -> Bytes raise Failure {
     }
     // Expand the code into the stack, which holds the bytes in reverse
     // order, so that popping from its top yields the right sequence.
+    //
+    // THE STACK IS AS WIDE AS THE TABLE, AND THE EXPANSION FITS IN IT.
+    // Every entry's prefix is a SMALLER code -- `prefix[next] = prev`, and
+    // `prev` was read before `next` was taken -- so the chain a code walks
+    // descends and ends at a root, and the chain is shorter than the table.
+    // The expansion of one code is therefore at most `4096 - 258` bytes
+    // long, and the stack holds 4096 of them.
     let is_kwkwk = code == next
     let mut sp = 0
     if is_kwkwk {
@@ -720,6 +727,13 @@ fn unpack_subbyte_greyscale(
   photometric : Int32,
 ) -> Bytes raise Failure {
   let total = width * height
+  // The pixel count is the size of an allocation, and a negative size is a
+  // CRASH, not a rejection -- see `check_decode_size`.  The callers check
+  // the dimensions, and the check says so here, where the allocation
+  // happens.
+  if total < 0 {
+    raise Failure::Failure("TIFF: negative pixel count")
+  }
   let arr = Array::make(total, b'\x00')
   for i = 0; i < total; i = i + 1 {
     let mut v = extract_subbyte(strip, i, bits)
@@ -786,6 +800,13 @@ fn unpack_palette(
   palette : Array[Color],
 ) -> Bytes raise Failure {
   let total = width * height
+  // The pixel count is the size of an allocation, and a negative size is a
+  // CRASH, not a rejection -- see `check_decode_size`.  The callers check
+  // the dimensions, and the check says so here, where the allocation
+  // happens.
+  if total < 0 {
+    raise Failure::Failure("TIFF: negative pixel count")
+  }
   let arr = Array::make(total * 4, b'\x00')
   for i = 0; i < total; i = i + 1 {
     let idx = extract_subbyte(strip, i, bits)

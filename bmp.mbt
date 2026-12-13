@@ -120,7 +120,14 @@ fn BmpDecoder::decode(self : BmpDecoder) -> Image raise Failure {
 fn BmpDecoder::read_palette(
   self : BmpDecoder,
   num_colors : Int32,
-) -> Array[Color] {
+) -> Array[Color] raise Failure {
+  // The palette count is the size of an allocation, and a negative size is a
+  // CRASH, not a rejection -- see `check_decode_size`.  The callers pass 256,
+  // 16 or 2, and the check says so here, where the allocation happens,
+  // instead of leaving it to the callers.
+  if num_colors < 0 {
+    raise Failure::Failure("BMP: negative palette size")
+  }
   let palette_offset = 14 + self.dib_size // file header + DIB header
   let palette = Array::make(num_colors, Color::default())
   for i = 0

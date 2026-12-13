@@ -52,7 +52,12 @@ fn build_huffman(cl : Array[Int32], ns : Int32) -> HDecoder {
       ml = cl[i]
     }
   }
-  if ml == 0 {
+  if ml == 0 || ns <= 0 {
+    // `ns` is the number of code lengths, and it is the size of an
+    // allocation: a negative size is a CRASH, not a rejection.  A count of
+    // zero or less has no codes at all -- the loop above did not run and
+    // `ml` is still zero -- so the empty decoder below is the answer, and
+    // the condition says so before the allocation, not after it.
     return {
       table: Array::make(1, { symbol: -1, length: 0, }),
       tbl_bits: 0,
@@ -1260,6 +1265,13 @@ fn idx2rgba(
 ) -> Bytes raise Failure {
   let nc = pal.length()
   let n = w * h
+  // The pixel count is the size of an allocation, and a negative size is a
+  // CRASH, not a rejection -- see `check_decode_size`.  The callers check
+  // the dimensions, and the check says so here, where the allocation
+  // happens.
+  if n < 0 {
+    raise Failure::Failure("PNG: negative pixel count")
+  }
   let arr = Array::make(n * 4, b'\x00')
 
   // Pre-compute palette as RGBA byte quads (eliminates per-pixel to_byte + struct field access)
