@@ -4,6 +4,130 @@ Pure-MoonBit image decoder / encoder covering **BMP / QOI / TGA / PNG / GIF / JP
 
 This package is forked from [`lws/moonbit_image`](https://github.com/Milky2018/moonbit-image) (MIT, 2025). The original sources were vendored inside `moonbit-labeler/extensions/image/`; this package repackages them as a standalone `mooncakes.io` library so the labeler and any other MoonBit project can depend on a single shared implementation.
 
+## What's new in 0.3.16
+
+**A third QA pass — this time with four analysers — and a test suite that
+reaches the parts of the codecs the public API does not.**
+
+0.3.15 ran two analysers over the tree and triaged every finding at the
+source. This release runs four — `riantr/moonbit_static_analysis`,
+`riantr/LunaFlow`, `riantr/LunaShield` and `riantr/LunaSanitizer` — over the
+same tree and follows each finding through to the code: the ones that were
+right changed the code, the ones that were wrong changed the analysers.
+
+| Analyser | Result on this tree |
+|---|---|
+| `riantr/moonbit_static_analysis` | 29 / 29 files parsed (100 %), **0 defects**, 0 findings withheld |
+| `riantr/LunaFlow` (level 2) | 615 findings — **13 of them at confidence ≥ 0.9, and every one of the 13 was wrong** |
+| `riantr/LunaShield` | 32 files scanned, 33 skipped, **0 findings** |
+| `riantr/LunaSanitizer` | 27 files, 0 parse errors, **no taint flow reaches a sink** |
+
+**The analysers were right about fourteen allocation sizes.**
+
+The recurring finding was the same one in every decoder: the size of an
+allocation comes straight out of a file header, and a negative size is a
+crash, not a rejection — the rule `check_decode_size` already states. The
+callers check the dimensions, but the *allocation* happens further down,
+where the size is already computed, and nothing said so there.
+
+Eight library sites now say so, each with the check next to the allocation
+it guards:
+
+* `bmp.mbt` — `read_palette` (a negative palette size)
+* `gif.mbt` — `lzw_decompress` (a negative pixel count) and
+  `build_interlace_map` (a negative image height)
+* `png.mbt` — `idx2rgba` (a negative pixel count) and `build_huffman`, which
+  cannot raise at all — it is called from a global initializer — so its
+  condition was widened instead
+* `tiff.mbt` — `unpack_subbyte_greyscale` and `unpack_palette` (a negative
+  pixel count)
+* `gif_writer.mbt` — `kd_build`, whose right-half count is clamped the way
+  `KdTree::new` clamps its own
+
+and six test helpers in `lib_test_writers.mbt` get the same guard, so a test
+with a bad size **fails** instead of crashing.
+
+A malformed file that reaches one of those sites now raises instead of
+crashing the process. A valid file decodes exactly as before: the codec
+output is unchanged.
+
+**Thirteen high-confidence findings, all of them false positives.**
+
+The analyser claimed thirteen things with confidence ≥ 0.9, and each one was
+checked at the source before it was dismissed. Twelve were the "allocation
+size may be negative" family above — true as findings, now fixed in the
+code. The thirteenth was the interesting one:
+
+```moonbit nocheck
+///|
+let pv = cls[i - 1]
+```
+
+in the PNG inflater, reported as *"abstract interval proves the index is out
+of bounds"*. It is guarded four lines above:
+
+```moonbit nocheck
+if i == 0 { raise Failure::Failure("DEFLATE: rep with no prev") }
+```
+
+and the analyser could not see that the `raise` ends the function, because
+it did not model `raise` at all: the parser swallowed every `raise` as an
+unmodelled expression, so the analysis walked straight past the end of a
+function that had already failed. That defect was fixed in the analyser's own
+repository, along with three others the round turned up — an unwitnessed
+finding that was stated as certain instead of undecided, a scanner that wrote
+its report into the tree it was scanning, and a `String::replace` that
+replaces only the *first* occurrence. None of these four analyser fixes are
+part of this package; they live in the analysers' own repositories.
+
+**A test suite that reaches the private surface and the public one.**
+
+The suite had **145** native tests and **131** wasm-gc tests, all of them
+written against the public API. Two files were added:
+
+* **`lib_test_whitebox.mbt`** (43 tests) — the package-private surface: the
+  byte readers and their overflow-proof bounds, `checked_mul` /
+  `check_decode_size` at their boundaries, the PNG and Adler-32 checksums,
+  the DEFLATE bit reader and the RFC 1951 tables, the GIF interlace order and
+  the GIF LZW codec across the code-width boundary, the TIFF PackBits and
+  TIFF-LZW decoders including the KwKwK case, and the six negative-size
+  guards above as regression tests.
+* **`blackbox_test.mbt`** (23 tests) — the public surface only, reached
+  through the package name: the error contract (`DecodeError` and nothing
+  else), `image_dimensions` reading the header of a file whose pixels are
+  gone, `image_dimensions` and `decode` agreeing about the size, `detect_format`
+  never raising, the pixels of a lossless round trip coming back unchanged,
+  and the whole FIM (X-ray detector) API.
+
+That last one was a hole: **the FIM public surface had no test at all.** Twelve
+public functions — the detector stream, the raw decode, the row and column
+splits, the Y roll, side-by-side, the grayscale / ratio / pseudo-colour
+renderers — were exercised by nothing. A measurement over the public API
+found them:
+
+| | before | after |
+|---|---|---|
+| public functions referenced by a test | 60 / 78 | **78 / 78** |
+
+The suite now runs **211** native tests and **197** wasm-gc tests.
+
+**Two of the new tests were wrong, and the code was right.**
+
+The Huffman lookup table is indexed by the code in *stream* order — the
+canonical code reversed — so slot 1 holds the symbol whose canonical code is
+`10`, not `01`. And the TIFF horizontal predictor reconstructs **in place**:
+the left neighbour is the value that was just rebuilt, not the one that was
+stored, so the row `1, 2, 3` becomes `1, 3, 6`. Both assertions were
+corrected, with the reasoning left in the comment next to them.
+
+The FIM API is reached the same way every other public name is: through
+`@moonbit_image.`. The file that carries it is named `blackbox_test.mbt` on
+purpose — a file with that suffix is compiled into the blackbox test package,
+where only the `pub` items of the package are visible, so nothing private is
+in reach by construction. The white-box file is named `lib_test_whitebox.mbt`
+for the same reason in reverse: it stays in the package itself, which is what
+a white-box test needs.
+
 ## What's new in 0.3.15
 
 **A second QA pass, this time with two third-party analysers, found one real
@@ -622,11 +746,13 @@ variant read-only outside the package — this example did not compile.)
 
 ## Tests
 
-`moon test --target native` runs four test files, **145 tests** in total:
+`moon test --target native` runs six test files, **211 tests** in total:
 
 * **`lib_test.mbt`** (45 tests) — format detection for all 9 codecs, header reading, decode round-trips for QOI + BMP, ICO / TIFF / FIM decode, colour math and geometric transforms.
 * **`lib_test_codecs.mbt`** (25 tests) — decode coverage for the four codecs that previously had none: JPEG (1×1 plus two 64×64 baseline samples), PNG (1×1 RGBA, 16×16 indexed → RGBA8, 32×32 RGBA), GIF (1×1, 32×32, plus the 8×8 animated sample through `decode_gif_all`), and TGA (1×1 24-bit, 32×32 grayscale → Gray8, 32×32 RGBA). Covers the unified `decode()` routing and the `image_dimensions()` fast path for each, and pins the leading pixel bytes of every sample.
 * **`lib_test_writers.mbt`** (61 tests) — the encoders: an encode → own-decoder round trip for every format that can be written, the file structure of each container (PNG signature, GIF header and trailer, JPEG markers, ICO directory, TIFF tags), the edge cases (1×1, 1×7, 7×1, 12×9, 13×9, 33×17, zero-sized images) and the regression tests for the bugs listed above.
+* **`lib_test_whitebox.mbt`** (43 tests, added in 0.3.16) — the package-private surface: the byte readers, the size checks and their caps, the checksums, the DEFLATE / Huffman / LZW / PackBits internals and the negative-size guards of the allocation sites.
+* **`blackbox_test.mbt`** (23 tests, added in 0.3.16) — the public surface only: the error contract, the header-only reader, the detection, the pixels of a round trip, and the whole FIM API.
 * **`fuzz_test.mbt`** (14 tests, native-only) — the malformed-input regression net added in 0.3.14. It embeds the `testdata/` fixtures, mutates them deterministically and feeds every mutation to `decode`, `image_dimensions` and `decode_gif_all`; a panic fails the test. One test per defect class pins the exact header that used to crash.
 
 `lib_test_codecs.mbt` and `fuzz_test.mbt` embed the real `testdata/` samples as byte-for-byte literals, so the suite needs no filesystem access at run time. `lib_test_codecs.mbt` is generated by `.tools/gen_codec_tests.py` — re-run that script (it invokes `moon fmt` itself) whenever a sample in `testdata/` changes. `.tools/mutation_check.py` breaks one codec at a time on a scratch copy of the tree and asserts that the suite catches every mutation; it is the evidence that these tests actually discriminate. Both scripts live under `.tools/` so that `moon publish` leaves them out of the released package while they stay tracked in git.
@@ -635,7 +761,7 @@ variant read-only outside the package — this example did not compile.)
 
 `.tools/bench_encoders.py` is its speed counterpart, added in 0.3.13: it measures the encode and decode wall time of both implementations on the same images, and the size of what each side writes. Both harnesses share the same rule — the reference implementation's own output is the fixture the two decoders read, so both decoders see identical bytes.
 
-On top of the test suite the package is checked by two independent analysers, `riantr/moonbit_static_analysis` and `riantr/LunaFlow`, run over the whole tree with `moonx riantr/moonbit_static_analysis@latest .` and `moonx riantr/LunaFlow@latest .` from the package root. The 0.3.15 notes above record what they reported and how each finding was triaged.
+On top of the test suite the package is checked by four independent analysers, `riantr/moonbit_static_analysis`, `riantr/LunaFlow`, `riantr/LunaShield` and `riantr/LunaSanitizer`, run over the whole tree with `moonx riantr/moonbit_static_analysis@latest .` and `moonx riantr/LunaFlow@latest .` from the package root. The 0.3.16 notes above record what they reported and how each finding was triaged; the 0.3.15 notes record the first pass over the same tree.
 
 The PNG / GIF / TGA golden pixel values are byte-identical to a reference decode of the same files. The JPEG ones are this decoder's own deterministic output: the samples are 4:2:0 and this decoder upsamples chroma nearest-neighbour, while libjpeg uses "fancy" triangular upsampling, so the chroma channels differ from libjpeg by a few units. Both are valid 4:2:0 decodes.
 
@@ -664,3 +790,4 @@ under the MIT license.
 - 0.3.13 the speed and quality comparison against `mizchi/image`, the AAN inverse DCT and the fast Huffman decoder, the TIFF LZW / PackBits / Deflate decoder and LZW encoder, the GIF encoder fixes and the speed benchmark © 2026 RiantR, MIT.
 - 0.3.14 the malformed-input hardening of every decoder, the `pub(all)` enums and the `fuzz_test.mbt` regression net © 2026 RiantR, MIT.
 - 0.3.15 the analyser pass, the overflow-proof byte-reader guards in `utils.mbt` and the analyser-readable regression test © 2026 RiantR, MIT.
+- 0.3.16 the four-analyser QA pass, the negative-allocation-size guards in every decoder and the white-box / black-box test suites © 2026 RiantR, MIT.
